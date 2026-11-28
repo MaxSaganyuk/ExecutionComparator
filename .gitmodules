@@ -1,0 +1,3 @@
+[submodule "stdEx"]
+	path = stdEx
+	url = https://github.com/MaxSaganyuk/stdEx

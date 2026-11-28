@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <iostream>
 
+#include "stdEx/bitsetEx.h"
+
 #ifdef DISABLE_STRICT_BOOL_ARGS
 #define STRICT_BOOL_ARGS 0
 #else
@@ -16,15 +18,6 @@ namespace _ExecutionComparatorHelpers
 {
 	template<typename Type>
 	struct FunctionTraits : FunctionTraits<decltype(&std::remove_reference_t<Type>::operator())> {};
-
-	constexpr size_t Pow2(size_t k)
-	{
-		size_t res = 1;
-
-		res <<= k;
-
-		return res;
-	}
 
 	template<typename Arg>
 	constexpr void AssertCurrentArgIsBool()
@@ -134,7 +127,7 @@ struct FuncsReturns : public std::array<Type, funcAmount>
 // Note that resulting array has size of 2^boolAmount since the intent is to hold all combinations under the bool amount
 template<typename Type, size_t funcAmount, size_t boolAmount>
 struct ExecutionResult : 
-	public std::array<FuncsReturns<Type, funcAmount>, _ExecutionComparatorHelpers::Pow2(boolAmount)>
+	public std::array<FuncsReturns<Type, funcAmount>, stdEx::Pow2(boolAmount)>
 {
 	constexpr operator bool() const
 	{
@@ -145,96 +138,9 @@ struct ExecutionResult :
 
 namespace _ExecutionComparatorHelpers
 {
-	template<size_t n>
-	class Bitset // std::bitset is not constexpr in C++20
-	{
-		template<size_t n, typename Type, typename... Types>
-		struct GeneralizedConditional : GeneralizedConditional<n - 1, Types...>
-		{
-			static_assert((n > 0 && n < sizeof...(Types) + 1), "Invalid index for the amount of listed types");
-		};
-
-		template<typename Type, typename... Types>
-		struct GeneralizedConditional<0, Type, Types...>
-		{
-			using TypeToUse = Type;
-		};
-
-		constexpr static unsigned short bitInByte = 8;
-		constexpr static unsigned short cppIntTypeAmount = 4;
-		constexpr static unsigned short maxBitAmount = (bitInByte << (cppIntTypeAmount - 1));
-
-		// Even 32 will be more than enough, no need to extend to larger sizes
-		static_assert(n <= maxBitAmount, "Invalid bit size");
-
-		template<size_t n>
-		consteval static unsigned short GetBitValueTypeIndex()
-		{
-			for (unsigned short i = 0; i < cppIntTypeAmount - 1; ++i)
-			{
-				if (n < (bitInByte << i))
-				{
-					return i;
-				}
-			}
-		}
-	public:
-		using UnderlyingType =
-		typename GeneralizedConditional<
-			GetBitValueTypeIndex<n>(),
-			unsigned char,     // 8 bits or less
-			unsigned short,    // 16 bits or less
-			unsigned int,      // 32 bits or less
-			unsigned long long // 64 bits or less
-		>::TypeToUse;
-	private:
-		UnderlyingType bits;
-	public:
-		constexpr Bitset(size_t number)
-		{
-			bits = static_cast<decltype(bits)>(number);
-		}
-
-		constexpr bool operator[](unsigned short index) const
-		{
-			if (index < 0 || index >= n) return false;
-
-			return (bits & ((1ull << (n - 1)) >> index));
-		}
-
-		constexpr operator auto() const
-		{
-			return bits;
-		}
-
-		constexpr auto& operator++()
-		{
-			++bits;
-			return *this;
-		}
-
-		constexpr auto operator++(int)
-		{
-			bits++;
-			return this;
-		}
-
-		constexpr auto& operator--()
-		{
-			--bits;
-			return *this;
-		}
-
-		constexpr auto operator--(int)
-		{
-			bits--;
-			return this;
-		}
-	};
-
 	template<size_t boolAmount, size_t funcAmount, typename Func, size_t... Indices>
 	constexpr void CheckWithBoolSet(
-		Func&& func, Bitset<boolAmount> bitset, 
+		Func&& func, stdEx::PocketBitset<boolAmount> bitset,
 		FuncsReturns<typename FunctionTraits<Func>::ReturnType, funcAmount>& executionRets, size_t i,
 		std::index_sequence<Indices...>
 	)
@@ -244,8 +150,9 @@ namespace _ExecutionComparatorHelpers
 
 	template<size_t boolAmount, size_t funcAmount, typename Func>
 	constexpr void CallCheckWithBoolSet(
-		Bitset<boolAmount> bitset, FuncsReturns<typename FunctionTraits<Func>::ReturnType, funcAmount>& executionRets,
-		size_t i, Func&& func
+		stdEx::PocketBitset<boolAmount> bitset, 
+		FuncsReturns<typename FunctionTraits<Func>::ReturnType, funcAmount>& executionRets, size_t i, 
+		Func&& func
 	)
 	{
 		CheckWithBoolSet(std::forward<Func>(func), bitset, executionRets, i, std::make_index_sequence<boolAmount>{});
@@ -253,8 +160,9 @@ namespace _ExecutionComparatorHelpers
 
 	template<size_t boolAmount, size_t funcAmount, typename Func, typename... Funcs>
 	constexpr void CallCheckWithBoolSet(
-		Bitset<boolAmount> bitset, FuncsReturns<typename FunctionTraits<Func>::ReturnType, funcAmount>& executionRets,
-		size_t i, Func&& func, Funcs&&... funcs
+		stdEx::PocketBitset<boolAmount> bitset, 
+		FuncsReturns<typename FunctionTraits<Func>::ReturnType, funcAmount>& executionRets, size_t i, 
+		Func&& func, Funcs&&... funcs
 	)
 	{
 		CheckWithBoolSet(std::forward<Func>(func), bitset, executionRets, i, std::make_index_sequence<boolAmount>{});
@@ -273,10 +181,10 @@ constexpr auto ExecutionComparator(Func&& func, Funcs&&... funcs)
 
 	ExecutionResult<typename FunctionTraits<Func>::ReturnType, funcAmount, boolAmount> executionRes{};
 
-	for (size_t i = 0; i < executionRes.size(); ++i)
+	for (typename stdEx::PocketBitset<boolAmount>::UnderlyingType i{}; i < executionRes.size(); ++i)
 	{
 		CallCheckWithBoolSet(
-			Bitset<boolAmount>(i), executionRes[i], 0, std::forward<Func>(func), std::forward<Funcs>(funcs)...
+			stdEx::PocketBitset<boolAmount>{i}, executionRes[i], 0, std::forward<Func>(func), std::forward<Funcs>(funcs)...
 		);
 
 		if constexpr (!evaluateAll)
@@ -306,13 +214,14 @@ void DisplayExecutionResult(const ExecutionResult<Type, funcAmount, boolAmount>&
 {
 	using namespace _ExecutionComparatorHelpers;
 
-	for (Bitset<boolAmount> i{0}; i < executionRes.size(); ++i)
+	for (typename stdEx::PocketBitset<boolAmount>::UnderlyingType i{}; i < executionRes.size(); ++i)
 	{
-		std::cout << static_cast<size_t>(i) << " - ";
+		std::cout << i << " - ";
 
-		for (typename Bitset<boolAmount>::UnderlyingType j = 0; j < boolAmount; ++j)
+		stdEx::PocketBitset<boolAmount> bitset{ i };
+		for (typename stdEx::PocketBitset<boolAmount>::UnderlyingType j = 0; j < boolAmount; ++j)
 		{
-			std::cout << (i[j] ? '1' : '0') << ' ';
+			std::cout << (bitset[j] ? '1' : '0') << ' ';
 		}
 
 		std::cout << "- ";
